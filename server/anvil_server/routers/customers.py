@@ -267,7 +267,11 @@ async def delete_customer_hashes(
             offset.purged_unique_hashes += lost_total
             offset.purged_unique_cracked += lost_cracked
 
-        # Cascades to `hashes` via ON DELETE CASCADE
+        # Remove the hash rows explicitly first, then the hash lists. The DB-level
+        # ON DELETE CASCADE only fires under SQLite when foreign_keys=ON (now set in
+        # database.py); deleting the child rows here guarantees this privacy-
+        # sensitive purge actually removes the hashes regardless of pragma state.
+        await db.execute(delete(Hash).where(Hash.hash_list_id.in_(target_ids)))
         await db.execute(delete(HashList).where(HashList.id.in_(target_ids)))
 
         # Only unlink files no other (surviving) hash_list still references

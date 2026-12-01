@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import AsyncGenerator
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
@@ -14,6 +15,21 @@ engine = create_async_engine(
     # For SQLite — prevent "database is locked" under async concurrent access
     connect_args={"check_same_thread": False} if "sqlite" in settings.database.url else {},
 )
+
+# SQLite ignores ON DELETE CASCADE / SET NULL unless foreign-key enforcement is
+# switched on per connection. Without this, deleting a parent row (e.g. a
+# hash_list) silently leaves its children (hashes) orphaned in the table — which
+# then still get counted by queries that read those tables directly. Enable it on
+# every pooled SQLite connection. No-op for other backends (Postgres enforces FKs
+# natively).
+if "sqlite" in settings.database.url:
+    @event.listens_for(engine.sync_engine, "connect")
+    def _sqlite_fk_pragma(dbapi_connection, connection_record):  # noqa: ANN001
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
