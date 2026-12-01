@@ -1,0 +1,87 @@
+{#
+  Reusable, searchable pickers used across the app. Backed by the Alpine
+  components registered in base.html (searchSelect / searchMulti). Both write to
+  a plain hidden <input name=...>, so server-side form handling is unchanged.
+
+  options: a list of [value, label] or [value, label, sublabel] entries.
+#}
+
+{# --- Searchable single-select (dropdown popover). ---------------------------
+   name         : form field name (omit/'' if used only for navigation)
+   options      : [[value, label, sublabel?], ...]
+   selected     : currently-selected value ('' for none)
+   placeholder  : shown when nothing is selected
+   nav          : if set, picking navigates to  nav + value  (no form field)
+   submit_on_pick: if true, picking sets the value and submits the parent form
+#}
+{% macro search_select(name='', options=[], selected='', placeholder='Select…', nav='', submit_on_pick=false) -%}
+<div class="relative" @keydown.escape="open=false" @click.outside="open=false"
+     x-data="searchSelect({ options: {{ options|tojson }}, value: {{ (selected if selected not in (none, '') else '')|tojson }}, placeholder: {{ placeholder|tojson }}, nav: {{ nav|tojson }}, submitForm: {{ 'true' if submit_on_pick else 'false' }} })">
+  {% if name %}<input type="hidden" name="{{ name }}" x-ref="hidden" :value="value">{% endif %}
+  <button type="button" @click="open=!open"
+          class="select w-full text-left flex items-center justify-between gap-2">
+    <span class="truncate" :class="label ? '' : 'text-zinc-500'" x-text="label || placeholder"></span>
+    <svg class="w-4 h-4 text-zinc-500 flex-shrink-0 transition-transform" :class="open?'rotate-180':''"
+         fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+  </button>
+  <div x-show="open" x-cloak x-transition.opacity.duration.100ms
+       class="absolute z-50 mt-1 w-full rounded-lg border border-theme shadow-xl p-2"
+       style="background: var(--card-bg);">
+    <input type="text" x-model="search" placeholder="Search…" @click.stop
+           class="input w-full mb-2 text-sm"/>
+    <ul class="max-h-56 overflow-y-auto space-y-0.5">
+      <template x-for="o in filtered" :key="o.v">
+        <li @click="pick(o.v)"
+            class="px-2.5 py-1.5 rounded cursor-pointer flex items-center justify-between gap-2 hover:bg-zinc-700/40"
+            :class="o.v===String(value) ? 'bg-indigo-500/20 text-indigo-200' : 'text-zinc-200'">
+          <span class="truncate" x-text="o.l"></span>
+          <span x-show="o.s" class="text-xs text-zinc-500 flex-shrink-0" x-text="o.s"></span>
+        </li>
+      </template>
+      <li x-show="filtered.length===0" class="px-2.5 py-2 text-xs text-zinc-500">No matches</li>
+    </ul>
+  </div>
+</div>
+{% endmacro %}
+
+{# --- Searchable multi-select (always-visible checkbox panel). ---------------
+   name          : form field name; value is a JSON array of selected values
+   options       : [[value, label, sublabel?], ...]
+   selected      : list of pre-selected values
+   hint          : small helper text under the list
+   with_priority : if true, show a 1-10 priority input per checked row and emit
+                   a second hidden field (priority_name) as a JSON {value:prio}
+#}
+{% macro search_multi(name, options=[], selected=[], hint='', with_priority=false, priority_name='') -%}
+<div class="rounded-lg border border-theme p-2" style="background: var(--bg-secondary);"
+     x-data="searchMulti({ options: {{ options|tojson }}, selected: {{ (selected or [])|tojson }}, withPriority: {{ 'true' if with_priority else 'false' }} })">
+  <input type="hidden" name="{{ name }}" :value="idsJson"/>
+  {% if with_priority %}<input type="hidden" name="{{ priority_name }}" :value="prioJson"/>{% endif %}
+  <div class="flex items-center gap-2 mb-2">
+    <input type="text" x-model="search" placeholder="Search…" class="input w-full text-sm"/>
+    <span class="text-xs text-zinc-500 whitespace-nowrap"><span x-text="selected.length"></span> selected</span>
+  </div>
+  <ul class="max-h-52 overflow-y-auto space-y-0.5">
+    <template x-for="o in filtered" :key="o.v">
+      <li class="px-2 py-1.5 rounded hover:bg-zinc-700/30 flex items-center gap-2">
+        <label class="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+          <input type="checkbox" :checked="has(o.v)" @change="toggle(o.v)"
+                 class="rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500 flex-shrink-0"/>
+          <span class="truncate text-zinc-200" x-text="o.l"></span>
+          <span x-show="o.s" class="text-xs text-zinc-500 flex-shrink-0" x-text="o.s"></span>
+        </label>
+        {% if with_priority %}
+        <div x-show="has(o.v)" class="flex items-center gap-1 flex-shrink-0" x-cloak>
+          <span class="text-[10px] text-zinc-500 uppercase tracking-wide">prio</span>
+          <input type="number" min="1" max="10" x-model.number="priorities[o.v]"
+                 class="input w-14 text-xs py-0.5 px-1.5" title="1 = high, 10 = low"/>
+        </div>
+        {% endif %}
+      </li>
+    </template>
+    <li x-show="filtered.length===0" class="px-2 py-2 text-xs text-zinc-500">No matches</li>
+  </ul>
+  {% if hint %}<p class="text-xs text-zinc-500 mt-2">{{ hint }}</p>{% endif %}
+</div>
+{% endmacro %}

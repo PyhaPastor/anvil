@@ -12,8 +12,60 @@
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://unpkg.com/htmx.org@1.9.12/dist/htmx.min.js"></script>
   <script src="https://unpkg.com/alpinejs@3.14.1/dist/cdn.min.js" defer></script>
+  <script>
+    // Shared searchable pickers (see templates/_components.html). Registered
+    // before Alpine initialises because this inline script runs during parse
+    // while Alpine is deferred.
+    document.addEventListener('alpine:init', () => {
+      const norm = (opts) => (opts || []).map(o => ({ v: String(o[0]), l: o[1], s: (o[2] || '') }));
+      Alpine.data('searchSelect', (cfg) => ({
+        open: false, search: '',
+        value: (cfg.value == null ? '' : String(cfg.value)),
+        options: norm(cfg.options),
+        placeholder: cfg.placeholder || 'Select…',
+        nav: cfg.nav || '', submitForm: !!cfg.submitForm,
+        get filtered() {
+          const q = this.search.trim().toLowerCase();
+          return q ? this.options.filter(o => (o.l + ' ' + o.s).toLowerCase().includes(q)) : this.options;
+        },
+        get label() { const o = this.options.find(o => o.v === String(this.value)); return o ? o.l : ''; },
+        pick(v) {
+          v = String(v);
+          if (this.nav) { window.location = this.nav + encodeURIComponent(v); return; }
+          this.value = v; this.open = false; this.search = '';
+          if (this.$refs.hidden) this.$refs.hidden.value = v;
+          if (this.submitForm) { const f = this.$root.closest('form'); if (f) f.submit(); }
+        },
+      }));
+      Alpine.data('searchMulti', (cfg) => ({
+        search: '',
+        options: norm(cfg.options),
+        selected: (cfg.selected || []).map(String),
+        withPriority: !!cfg.withPriority,
+        priorities: Object.assign({}, cfg.priorities || {}),
+        get filtered() {
+          const q = this.search.trim().toLowerCase();
+          return q ? this.options.filter(o => (o.l + ' ' + o.s).toLowerCase().includes(q)) : this.options;
+        },
+        has(v) { return this.selected.includes(String(v)); },
+        toggle(v) {
+          v = String(v);
+          const i = this.selected.indexOf(v);
+          if (i >= 0) { this.selected.splice(i, 1); }
+          else { this.selected.push(v); if (this.withPriority && this.priorities[v] == null) this.priorities[v] = 5; }
+        },
+        get idsJson() { return JSON.stringify(this.selected.map(Number)); },
+        get prioJson() {
+          const o = {};
+          this.selected.forEach(v => { o[Number(v)] = Number(this.priorities[v] != null ? this.priorities[v] : 5); });
+          return JSON.stringify(o);
+        },
+      }));
+    });
+  </script>
   {% block head_extra %}{% endblock %}
   <style>
+    [x-cloak]{ display:none !important; }
     :root {
       --bg-primary: #09090b;
       --bg-secondary: #27272a;
