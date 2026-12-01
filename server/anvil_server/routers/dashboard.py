@@ -42,75 +42,38 @@ async def _latest_health(db: AsyncSession, agent_ids: list[int]) -> dict:
 
 async def _overall_crack_stats(db: AsyncSession) -> tuple[int, int, float]:
     """Return (total_hashes, total_cracked, crack_pct) for the whole platform,
-    deduplicated so the shared hash set of a multi-wordlist batch is counted ONCE
-    rather than once per sibling job.
+    counting each hash exactly ONCE regardless of how many jobs, batches or reruns
+    it appears in.
 
-    Standalone (non-batch) jobs already store unique-per-job counters, so they are
-    summed straight from Job.total_hashes / Job.cracked_count — which is also what
-    survives a "Delete hashes" purge (the Hash rows are removed but the job counters
-    are deliberately preserved; see README / CHANGELOG).
+    The old SUM(Job.total_hashes)/SUM(Job.cracked_count) approach counted the same
+    hash once per job, so a hash set run over several wordlists or re-run multiple
+    times inflated both numbers many times over. Instead we count distinct
+    hash_value directly from the live `hashes` table.
 
-    Batches are the only cross-job duplication: each sibling gets its own full copy
-    of the hash set, so SUM(Job.total_hashes) over a 3-wordlist batch triples the
-    denominator. For each batch we instead count the distinct hash values once from
-    the Hash table (same pattern as the per-batch live rollup). If a batch's hashes
-    have been purged (no Hash rows left), we fall back to the preserved job counters
-    so the historical crack rate still survives a purge: MAX(total_hashes) across
-    siblings (they are equal) and SUM(cracked_count) capped at that total.
+    Purged hashes: the "Delete hashes" action removes the Hash rows, so they no
+    longer appear in the distinct count. To keep the all-time rate correct across a
+    purge, the number of unique hashes (and unique cracked) removed by each purge is
+    accumulated into the crack_stat_offsets ledger and added back here. See
+    models/crack_stat.py for the ledger's (minor, documented) approximations.
     """
-    from ..models.hash_list import HashList, Hash
+    from ..models.hash_list import Hash
+    from ..models.crack_stat import CrackStatOffset
 
-    # 1. Standalone jobs — counters are already per-job-unique and purge-safe.
-    standalone_total = (await db.execute(
-        select(func.sum(Job.total_hashes)).where(Job.batch_id.is_(None))
+    live_total = (await db.execute(
+        select(func.count(distinct(Hash.hash_value)))
     )).scalar() or 0
-    standalone_cracked = (await db.execute(
-        select(func.sum(Job.cracked_count)).where(Job.batch_id.is_(None))
+    live_cracked = (await db.execute(
+        select(func.count(distinct(
+            case((Hash.plaintext.isnot(None), Hash.hash_value))
+        )))
     )).scalar() or 0
 
-    # 2. Batches — live distinct counts from the Hash table, deduped across siblings.
-    live_rows = (await db.execute(
-        select(
-            Job.batch_id,
-            func.count(distinct(Hash.hash_value)).label("total"),
-            func.count(distinct(
-                case((Hash.plaintext.isnot(None), Hash.hash_value))
-            )).label("cracked"),
-        )
-        .select_from(Job)
-        .join(HashList, HashList.job_id == Job.id)
-        .join(Hash, Hash.hash_list_id == HashList.id)
-        .where(Job.batch_id.isnot(None))
-        .group_by(Job.batch_id)
-    )).all()
-    live = {r.batch_id: (r.total or 0, r.cracked or 0) for r in live_rows}
+    offset = (await db.execute(select(CrackStatOffset).limit(1))).scalar_one_or_none()
+    purged_total = offset.purged_unique_hashes if offset else 0
+    purged_cracked = offset.purged_unique_cracked if offset else 0
 
-    # Counter-based fallback per batch (purge-safe): siblings share the set, so
-    # MAX(total_hashes) is the set size; SUM(cracked_count) is capped at it.
-    cnt_rows = (await db.execute(
-        select(
-            Job.batch_id,
-            func.max(Job.total_hashes).label("total"),
-            func.sum(Job.cracked_count).label("cracked"),
-        )
-        .where(Job.batch_id.isnot(None))
-        .group_by(Job.batch_id)
-    )).all()
-
-    batch_total = 0
-    batch_cracked = 0
-    for r in cnt_rows:
-        live_total, live_cracked = live.get(r.batch_id, (0, 0))
-        if live_total > 0:  # hashes still present — use the deduped live counts
-            batch_total += live_total
-            batch_cracked += live_cracked
-        else:               # hashes purged — fall back to preserved job counters
-            ct = r.total or 0
-            batch_total += ct
-            batch_cracked += min(r.cracked or 0, ct)
-
-    total_hashes = standalone_total + batch_total
-    total_cracked = standalone_cracked + batch_cracked
+    total_hashes = live_total + purged_total
+    total_cracked = live_cracked + purged_cracked
     pct = round(total_cracked / total_hashes * 100, 1) if total_hashes else 0
     return total_hashes, total_cracked, pct
 

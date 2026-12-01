@@ -79,7 +79,7 @@ async def _migrate(conn) -> None:
 async def init_db() -> None:
     """Create all tables and seed the default admin user."""
     # Import all models so Base.metadata is populated
-    from .models import user, customer, job, hash_list, agent, wordlist, template, audit, notification  # noqa: F401
+    from .models import user, customer, job, hash_list, agent, wordlist, template, audit, notification, crack_stat  # noqa: F401
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await _migrate(conn)

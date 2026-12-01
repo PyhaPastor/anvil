@@ -5,10 +5,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
+from ..models.crack_stat import CrackStatOffset
 from ..models.customer import Customer
 from ..models.hash_list import Hash, HashList
 from ..models.job import Job
@@ -209,10 +210,45 @@ async def delete_customer_hashes(
     target_paths = {fp for _, fp in target_lists if fp}
 
     hash_count = 0
+    lost_total = 0
+    lost_cracked = 0
     if target_ids:
         hash_count = (await db.execute(
             select(func.count(Hash.id)).where(Hash.hash_list_id.in_(target_ids))
         )).scalar_one()
+
+        # Ledger the UNIQUE hashes this purge removes so the all-time crack rate
+        # (computed as COUNT(DISTINCT hash_value) over the live `hashes` table)
+        # stays correct afterwards. Only count values that survive NOWHERE else,
+        # so a hash still present in another customer's job isn't double-added.
+        # Must run BEFORE the delete, while the rows still exist.
+        surviving_all = select(Hash.hash_value).where(Hash.hash_list_id.notin_(target_ids))
+        lost_total = (await db.execute(
+            select(func.count(distinct(Hash.hash_value)))
+            .where(Hash.hash_list_id.in_(target_ids))
+            .where(Hash.hash_value.notin_(surviving_all))
+        )).scalar() or 0
+
+        surviving_cracked = select(Hash.hash_value).where(
+            Hash.hash_list_id.notin_(target_ids), Hash.plaintext.isnot(None)
+        )
+        lost_cracked = (await db.execute(
+            select(func.count(distinct(Hash.hash_value)))
+            .where(Hash.hash_list_id.in_(target_ids), Hash.plaintext.isnot(None))
+            .where(Hash.hash_value.notin_(surviving_cracked))
+        )).scalar() or 0
+
+        if lost_total or lost_cracked:
+            offset = (await db.execute(
+                select(CrackStatOffset).limit(1)
+            )).scalar_one_or_none()
+            if offset is None:
+                offset = CrackStatOffset(
+                    id=1, purged_unique_hashes=0, purged_unique_cracked=0
+                )
+                db.add(offset)
+            offset.purged_unique_hashes += lost_total
+            offset.purged_unique_cracked += lost_cracked
 
         # Cascades to `hashes` via ON DELETE CASCADE
         await db.execute(delete(HashList).where(HashList.id.in_(target_ids)))
@@ -231,7 +267,10 @@ async def delete_customer_hashes(
     await audit_service.log_action(
         db, "customer_hashes_deleted", user_id=user.id,
         resource_type="customer", resource_id=customer_id,
-        details={"hash_lists": len(target_ids), "hashes": hash_count},
+        details={
+            "hash_lists": len(target_ids), "hashes": hash_count,
+            "ledgered_unique_hashes": lost_total, "ledgered_unique_cracked": lost_cracked,
+        },
         ip_address=request.client.host if request.client else None,
     )
     return RedirectResponse("/customers", status_code=302)
