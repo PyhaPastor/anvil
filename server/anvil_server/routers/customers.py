@@ -5,7 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import delete, distinct, func, select
+from sqlalchemy import case, delete, distinct, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_db
@@ -36,6 +36,8 @@ async def list_customers(
     )).all()
     job_counts = {cid: cnt for cid, cnt in job_count_rows}
 
+    # Raw hash-record count per customer — used only to gate the "Hashes"/"Delete
+    # hashes" controls (presence) and the delete confirmation's record count.
     hash_count_rows = (await db.execute(
         select(Job.customer_id, func.count(Hash.id))
         .join(HashList, HashList.job_id == Job.id)
@@ -45,9 +47,24 @@ async def list_customers(
     )).all()
     hash_counts = {cid: cnt for cid, cnt in hash_count_rows}
 
+    # Unique cracked hashes per customer (deduped across jobs/batches/reruns, the
+    # same definition as the dashboard and the per-customer hashes page).
+    cracked_count_rows = (await db.execute(
+        select(
+            Job.customer_id,
+            func.count(distinct(case((Hash.plaintext.isnot(None), Hash.hash_value)))),
+        )
+        .join(HashList, HashList.job_id == Job.id)
+        .join(Hash, Hash.hash_list_id == HashList.id)
+        .where(Job.customer_id.is_not(None))
+        .group_by(Job.customer_id)
+    )).all()
+    cracked_counts = {cid: cnt for cid, cnt in cracked_count_rows}
+
     return templates.TemplateResponse(request, "customers/list.html", {
         "user": user, "customers": customers,
         "job_counts": job_counts, "hash_counts": hash_counts,
+        "cracked_counts": cracked_counts,
     })
 
 

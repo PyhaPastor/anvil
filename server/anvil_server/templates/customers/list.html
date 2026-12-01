@@ -17,7 +17,7 @@
           <th class="pb-3 pr-4">Name</th>
           <th class="pb-3 pr-4">Presentation name</th>
           <th class="pb-3 pr-4">Jobs</th>
-          <th class="pb-3 pr-4">Hashes</th>
+          <th class="pb-3 pr-4">Cracked</th>
           <th class="pb-3 pr-4">Created</th>
           <th class="pb-3">Actions</th>
         </tr>
@@ -30,9 +30,9 @@
           <td class="py-3 pr-4 text-zinc-500">{{ job_counts.get(c.id, 0) }}</td>
           <td class="py-3 pr-4 text-zinc-500">
             {% if hash_counts.get(c.id, 0) %}
-            <a href="/customers/{{ c.id }}/hashes" class="text-indigo-300 hover:text-indigo-200 hover:underline">{{ "{:,}".format(hash_counts.get(c.id, 0)) }}</a>
+            <a href="/customers/{{ c.id }}/hashes" class="text-green-300 hover:text-green-200 hover:underline">{{ "{:,}".format(cracked_counts.get(c.id, 0)) }}</a>
             {% else %}
-            {{ "{:,}".format(hash_counts.get(c.id, 0)) }}
+            {{ "{:,}".format(cracked_counts.get(c.id, 0)) }}
             {% endif %}
           </td>
           <td class="py-3 pr-4 text-xs text-zinc-500">{{ c.created_at | localdt('date') }}</td>
