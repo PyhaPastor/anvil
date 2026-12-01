@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_components.html" import search_select, search_multi %}
 {% block title %}New Job{% endblock %}
 {% block content %}
 <div class="max-w-3xl mx-auto space-y-5" x-data="newJob()">
@@ -11,16 +12,14 @@
   {% if job_templates %}
   <div class="card">
     <label class="label">Start from a template <span class="text-zinc-600">(optional)</span></label>
-    <select class="select" onchange="if(this.value) window.location='/jobs/new?template_id='+this.value">
-      <option value="">— Choose a template —</option>
-      {% for t in job_templates %}
-      <option value="{{ t.id }}" {% if prefill and prefill.id == t.id %}selected{% endif %}>{{ t.name }}</option>
-      {% endfor %}
-    </select>
+    {% set tpl_opts = [] %}
+    {% for t in job_templates %}{% set _ = tpl_opts.append([t.id, t.name]) %}{% endfor %}
+    {{ search_select(name='', options=tpl_opts, selected=(prefill.id if prefill else ''),
+                     placeholder='Choose a template…', nav='/jobs/new?template_id=') }}
   </div>
   {% endif %}
 
-  <form method="post" action="/jobs/new" enctype="multipart/form-data" class="space-y-5">
+  <form method="post" action="/jobs/new" enctype="multipart/form-data" class="space-y-5" @submit="onSubmit($event)">
     <!-- Basic info -->
     <div class="card space-y-4">
       <h2 class="text-sm font-semibold text-zinc-300">Job details</h2>
@@ -32,24 +31,18 @@
         </div>
         <div>
           <label class="label">Customer *</label>
-          <select name="customer_id" class="select" required>
-            <option value="" disabled selected>— Select a customer —</option>
-            {% for c in customers %}
-            <option value="{{ c.id }}">{{ c.name }}</option>
-            {% endfor %}
-          </select>
+          {% set cust_opts = [] %}
+          {% for c in customers %}{% set _ = cust_opts.append([c.id, c.name]) %}{% endfor %}
+          {{ search_select(name='customer_id', options=cust_opts, selected='',
+                           placeholder='Select a customer…') }}
         </div>
         <div>
           <label class="label">Agent *</label>
-          <select name="agent_id" class="select" required>
-            <option value="">— Select agent —</option>
-            {% for a in agents %}
-            <option value="{{ a.id }}"
-              {% if a.id == default_agent_id %}selected{% endif %}>
-              {{ a.name }}{% if not a.is_online %} (offline){% endif %}
-            </option>
-            {% endfor %}
-          </select>
+          {% set agent_opts = [] %}
+          {% for a in agents %}{% set _ = agent_opts.append([a.id, a.name ~ ('' if a.is_online else ' (offline)')]) %}{% endfor %}
+          {{ search_select(name='agent_id', options=agent_opts,
+                           selected=(default_agent_id if default_agent_id else ''),
+                           placeholder='Select agent…') }}
           {% if online_agents|length == 1 %}
           <p class="text-xs text-emerald-500 mt-1">Only one agent online — pre-selected.</p>
           {% elif online_agents|length >= 2 and default_agent_id %}
@@ -96,15 +89,11 @@
       <!-- Existing hash list section -->
       {% if existing_hashlists %}
       <div x-show="hashSource === 'existing'" class="space-y-2">
-        <label class="label">Select hash list from a previous job</label>
-        <select name="existing_hashlist_ids_select" id="existing-hashlist-select" class="select w-full h-40" multiple
-                @change="updateExistingIds()">
-          {% for hl in existing_hashlists %}
-          <option value="{{ hl.id }}">{{ hl.job_name }} — {{ hl.name }} ({{ hl.total_hashes }} hashes{% if hl.cracked_count %}, {{ hl.cracked_count }} cracked{% endif %})</option>
-          {% endfor %}
-        </select>
-        <p class="text-xs text-zinc-500">Hold Ctrl/⌘ to select multiple. The file on disk is reused — hashes will be re-parsed fresh for this job.</p>
-        <input type="hidden" name="existing_hashlist_ids" id="existing-hashlist-ids" value="[]"/>
+        <label class="label">Select hash list(s) from a previous job</label>
+        {% set hl_opts = [] %}
+        {% for hl in existing_hashlists %}{% set _ = hl_opts.append([hl.id, hl.job_name ~ ' — ' ~ hl.name, '(' ~ '{:,}'.format(hl.total_hashes) ~ ' hashes' ~ ((', ' ~ hl.cracked_count|string ~ ' cracked') if hl.cracked_count else '') ~ ')']) %}{% endfor %}
+        {{ search_multi('existing_hashlist_ids', options=hl_opts,
+                        hint='The file on disk is reused — hashes are re-parsed fresh for this job.') }}
       </div>
       {% endif %}
     </div>
@@ -186,30 +175,21 @@
             </label>
           </div>
 
+          {% set wl_opts = [] %}
+          {% for wl in wordlists %}{% set _ = wl_opts.append([wl.id, wl.name, '{:,}'.format(wl.line_count) ~ ' words']) %}{% endfor %}
+
           <!-- Single wordlist -->
           <template x-if="!batchMode">
-            <select name="wordlist_id" class="select">
-              <option value="">— None —</option>
-              {% for wl in wordlists %}
-              <option value="{{ wl.id }}" {% if prefill and prefill.wordlist_id == wl.id %}selected{% endif %}>
-                {{ wl.name }} ({{ "{:,}".format(wl.line_count) }} words)
-              </option>
-              {% endfor %}
-            </select>
+            {{ search_select(name='wordlist_id', options=wl_opts,
+                             selected=(prefill.wordlist_id if (prefill and prefill.wordlist_id) else ''),
+                             placeholder='None (no wordlist)') }}
           </template>
 
-          <!-- Batch multi-select -->
+          <!-- Batch: multiple wordlists, one job each, with per-wordlist priority -->
           <template x-if="batchMode">
-            <div class="space-y-1">
-              <select id="batch-wordlist-select" class="select h-40" multiple
-                      @change="updateBatchIds()">
-                {% for wl in wordlists %}
-                <option value="{{ wl.id }}">{{ wl.name }} ({{ "{:,}".format(wl.line_count) }} words)</option>
-                {% endfor %}
-              </select>
-              <p class="text-xs text-zinc-500">Hold Ctrl/⌘ to select multiple. One job will be queued per wordlist.</p>
-              <input type="hidden" name="batch_wordlist_ids" id="batch-wordlist-ids" value="[]"/>
-            </div>
+            {{ search_multi('batch_wordlist_ids', options=wl_opts,
+                            with_priority=true, priority_name='batch_wordlist_priorities',
+                            hint='One job is queued per selected wordlist. Set each priority (1 = high, 10 = low) to control the order they run.') }}
           </template>
         </div>
         <div x-show="[3,6,7].includes(parseInt(attackMode))">
@@ -221,13 +201,11 @@
 
       <!-- Rule files -->
       <div x-show="parseInt(attackMode) === 0">
-        <label class="label">Rules <span class="text-zinc-600">(hold Ctrl to select multiple)</span></label>
-        <select name="rules_json_multi" id="rules-select" class="select h-28" multiple>
-          {% for r in rules %}
-          <option value="{{ r.id }}"{% if prefill and prefill.rules_json and r.id in prefill.rules_json %} selected{% endif %}>{{ r.name }}</option>
-          {% endfor %}
-        </select>
-        <input type="hidden" name="rule_ids" id="rule_ids_hidden" value="[]"/>
+        <label class="label">Rules <span class="text-zinc-600">(transform rules — tick any to apply)</span></label>
+        {% set rule_opts = [] %}
+        {% for r in rules %}{% set _ = rule_opts.append([r.id, r.name]) %}{% endfor %}
+        {{ search_multi('rule_ids', options=rule_opts,
+                        selected=(prefill.rules_json if (prefill and prefill.rules_json) else [])) }}
       </div>
 
       <div>
@@ -257,40 +235,20 @@ function newJob() {
     hashSearch: '',
     batchMode: false,
     setHashType(id) { this.manualHashType = id; },
-    updateBatchIds() {
-      const sel = document.getElementById('batch-wordlist-select');
-      const hidden = document.getElementById('batch-wordlist-ids');
-      if (sel && hidden) {
-        hidden.value = JSON.stringify([...sel.selectedOptions].map(o => parseInt(o.value)));
+    // Customer is required; the searchable picker uses a hidden input, which the
+    // browser won't validate, so guard it here.
+    onSubmit(e) {
+      const cust = this.$root.querySelector('input[name="customer_id"]');
+      if (cust && !cust.value) {
+        e.preventDefault();
+        alert('Please select a customer before launching the job.');
       }
     },
   }
 }
 
 function hashFileList() {
-  return {
-    hashSource: 'upload',
-    updateExistingIds() {
-      const sel = document.getElementById('existing-hashlist-select');
-      const hidden = document.getElementById('existing-hashlist-ids');
-      if (sel && hidden) {
-        hidden.value = JSON.stringify([...sel.selectedOptions].map(o => parseInt(o.value)));
-      }
-    }
-  }
+  return { hashSource: 'upload' }
 }
-
-// Serialise multi-select rules to hidden JSON field
-document.addEventListener('DOMContentLoaded', () => {
-  const sel = document.getElementById('rules-select');
-  const hidden = document.getElementById('rule_ids_hidden');
-  if (sel && hidden) {
-    const sync = () => {
-      hidden.value = JSON.stringify([...sel.selectedOptions].map(o => parseInt(o.value)));
-    };
-    sel.addEventListener('change', sync);
-    sync();  // seed from rules pre-selected by a template so they submit as-is
-  }
-});
 </script>
 {% endblock %}
