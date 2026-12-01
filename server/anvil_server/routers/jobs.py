@@ -40,16 +40,21 @@ async def list_jobs(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     status_filter: Optional[str] = None,
-    customer_id: Optional[int] = None,
+    customer_id: Optional[str] = None,
 ):
+    # customer_id arrives as a query string; the "All customers" filter submits an
+    # empty value, so coerce leniently to int-or-None rather than letting FastAPI
+    # 422 on an empty string.
+    cid = int(customer_id) if (customer_id or "").strip().lstrip("-").isdigit() else None
+
     q = select(Job).order_by(Job.created_at.desc())
     if status_filter:
         try:
             q = q.where(Job.status == JobStatus(status_filter))
         except ValueError:
             pass
-    if customer_id:
-        q = q.where(Job.customer_id == customer_id)
+    if cid:
+        q = q.where(Job.customer_id == cid)
     jobs = (await db.execute(q)).scalars().all()
     customers = (await db.execute(select(Customer).order_by(Customer.name))).scalars().all()
     running_count = (await db.execute(
@@ -59,7 +64,7 @@ async def list_jobs(
     return templates.TemplateResponse(request, "jobs/list.html", {
         "user": user, "jobs": jobs,
         "customers": customers, "status_filter": status_filter,
-        "customer_id": customer_id,
+        "customer_id": cid,
         "running_count": running_count,
         "total_jobs": total_jobs,
     })
