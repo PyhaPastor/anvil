@@ -14,7 +14,7 @@
    nav          : if set, picking navigates to  nav + value  (no form field)
    submit_on_pick: if true, picking sets the value and submits the parent form
 #}
-{% macro search_select(name='', options=[], selected='', placeholder='Select…', nav='', submit_on_pick=false) -%}
+{% macro search_select(name='', options=[], selected='', placeholder='Select…', nav='', submit_on_pick=false, searchable=true) -%}
 <div class="relative" @keydown.escape="open=false" @click.outside="open=false"
      x-data='searchSelect({ options: {{ options|tojson }}, value: {{ (selected if selected not in (none, "") else "")|tojson }}, placeholder: {{ placeholder|tojson }}, nav: {{ nav|tojson }}, submitForm: {{ "true" if submit_on_pick else "false" }} })'>
   {% if name %}<input type="hidden" name="{{ name }}" x-ref="hidden" :value="value">{% endif %}
@@ -28,9 +28,11 @@
   <div x-show="open" x-cloak x-transition.opacity.duration.100ms
        class="absolute z-50 mt-1 w-full rounded-lg border border-theme shadow-xl p-2"
        style="background: var(--card-bg);">
+    {% if searchable %}
     <input type="text" x-model="search" placeholder="Search…" @click.stop
            @keydown.enter.prevent @keydown.stop
            class="input w-full mb-2 text-sm"/>
+    {% endif %}
     <ul class="max-h-56 overflow-y-auto space-y-0.5">
       <template x-for="o in filtered" :key="o.v">
         <li @click="pick(o.v)"

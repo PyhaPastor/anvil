@@ -15,7 +15,7 @@
     {% set tpl_opts = [] %}
     {% for t in job_templates %}{% set _ = tpl_opts.append([t.id, t.name]) %}{% endfor %}
     {{ search_select(name='', options=tpl_opts, selected=(prefill.id if prefill else ''),
-                     placeholder='Choose a template…', nav='/jobs/new?template_id=') }}
+                     placeholder='Choose a template…', nav='/jobs/new?template_id=', searchable=false) }}
   </div>
   {% endif %}
 
