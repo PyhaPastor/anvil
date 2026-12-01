@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_components.html" import search_select %}
 {% block title %}Settings{% endblock %}
 {% block content %}
 <div class="max-w-2xl mx-auto space-y-5">
@@ -292,14 +293,13 @@
     <form method="post" action="/settings/default-agent" class="space-y-3">
       <div>
         <label class="label text-sm">Agent</label>
-        <select name="default_agent_id" class="select w-full mt-1">
-          <option value="0" {% if default_agent_id == 0 %}selected{% endif %}>— None (auto-select) —</option>
-          {% for a in agents %}
-          <option value="{{ a.id }}" {% if default_agent_id == a.id %}selected{% endif %}>
-            {{ a.name }}{% if a.hostname and a.hostname != a.name %} ({{ a.hostname }}){% endif %}{% if not a.is_online %} — offline{% endif %}
-          </option>
-          {% endfor %}
-        </select>
+        {% set agent_opts = [[0, 'None (auto-select)']] %}
+        {% for a in agents %}{% set _ = agent_opts.append([a.id, a.name ~ ((' (' ~ a.hostname ~ ')') if (a.hostname and a.hostname != a.name) else '') ~ ('' if a.is_online else ' — offline')]) %}{% endfor %}
+        <div class="mt-1">
+          {{ search_select(name='default_agent_id', options=agent_opts,
+                           selected=(default_agent_id if default_agent_id else 0),
+                           placeholder='None (auto-select)') }}
+        </div>
       </div>
       <div class="flex items-center justify-between pt-1 border-t border-theme">
         <p class="text-xs text-dimmer">Takes effect immediately — no restart needed.</p>
@@ -325,11 +325,12 @@
     <form method="post" action="/settings/timezone" class="space-y-3">
       <div>
         <label class="label text-sm">Timezone</label>
-        <select name="display_timezone" class="select w-full mt-1">
-          {% for tz in timezones %}
-          <option value="{{ tz }}" {% if tz == display_timezone %}selected{% endif %}>{{ tz }}</option>
-          {% endfor %}
-        </select>
+        {% set tz_opts = [] %}
+        {% for tz in timezones %}{% set _ = tz_opts.append([tz, tz]) %}{% endfor %}
+        <div class="mt-1">
+          {{ search_select(name='display_timezone', options=tz_opts,
+                           selected=display_timezone, placeholder='Select timezone…') }}
+        </div>
       </div>
       <div class="flex items-center justify-between pt-1 border-t border-theme">
         <p class="text-xs text-dimmer">Currently: <code class="font-mono text-body">{{ display_timezone }}</code> — updates on next page load.</p>

@@ -167,6 +167,7 @@ async def create_job(
     hash_type: Optional[int] = Form(None),
     wordlist_id: Optional[int] = Form(None),
     batch_wordlist_ids: str = Form(""),   # JSON array; if set, one job per wordlist
+    batch_wordlist_priorities: str = Form(""),  # JSON {wordlist_id: priority} for batch slots
     rule_ids: str = Form(""),             # JSON array of rule IDs
     mask: Optional[str] = Form(None),
     extra_flags: Optional[str] = Form(None),
@@ -207,16 +208,29 @@ async def create_job(
 
     rule_list = json.loads(rule_ids) if rule_ids.strip() else []
     batch_ids = json.loads(batch_wordlist_ids) if batch_wordlist_ids.strip() else []
+    # Per-wordlist priority for batch jobs: {wordlist_id: priority}. JSON object
+    # keys are strings, so normalise to int. Falls back to the form `priority`.
+    batch_prios_raw = json.loads(batch_wordlist_priorities) if batch_wordlist_priorities.strip() else {}
+    batch_prios = {}
+    for k, v in batch_prios_raw.items():
+        try:
+            batch_prios[int(k)] = min(10, max(1, int(v)))
+        except (TypeError, ValueError):
+            continue
 
-    # Build the list of (wordlist_id, job_name_suffix) pairs to create
-    # If batch mode: one job per selected wordlist; otherwise one job with the single wordlist
+    # Build the list of (wordlist_id, job_name_suffix, priority) tuples to create.
+    # Batch mode: one job per selected wordlist, each with its own priority so the
+    # queue runs them in the chosen order. Otherwise: one job with the single wordlist.
     if batch_ids:
         wl_records = {wl.id: wl for wl in (
             await db.execute(select(Wordlist).where(Wordlist.id.in_(batch_ids)))
         ).scalars().all()}
-        wordlist_slots = [(wid, wl_records[wid].name) for wid in batch_ids if wid in wl_records]
+        wordlist_slots = [
+            (wid, wl_records[wid].name, batch_prios.get(wid, priority))
+            for wid in batch_ids if wid in wl_records
+        ]
     else:
-        wordlist_slots = [(wordlist_id, None)]
+        wordlist_slots = [(wordlist_id, None, priority)]
 
     def _parse_and_store(file_path: str) -> tuple[set[str], list[tuple]]:
         raw = Path(file_path).read_bytes()
@@ -275,7 +289,7 @@ async def create_job(
     batch_id = uuid.uuid4().hex if batch_ids else None
 
     first_job_id = None
-    for slot_idx, (wl_id, wl_label) in enumerate(wordlist_slots):
+    for slot_idx, (wl_id, wl_label, wl_priority) in enumerate(wordlist_slots):
         job_name = f"{name} [{wl_label}]" if wl_label else name
 
         job = Job(
@@ -290,7 +304,7 @@ async def create_job(
             rules_json=rule_list,
             mask=mask or None,
             extra_flags=extra_flags or None,
-            priority=priority,
+            priority=wl_priority,
             total_hashes=0,
             batch_id=batch_id,
             status=JobStatus.QUEUED if agent_id else JobStatus.PENDING,
