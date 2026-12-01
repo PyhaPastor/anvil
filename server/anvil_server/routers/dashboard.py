@@ -40,6 +40,81 @@ async def _latest_health(db: AsyncSession, agent_ids: list[int]) -> dict:
     return {h.agent_id: h for h in rows}
 
 
+async def _overall_crack_stats(db: AsyncSession) -> tuple[int, int, float]:
+    """Return (total_hashes, total_cracked, crack_pct) for the whole platform,
+    deduplicated so the shared hash set of a multi-wordlist batch is counted ONCE
+    rather than once per sibling job.
+
+    Standalone (non-batch) jobs already store unique-per-job counters, so they are
+    summed straight from Job.total_hashes / Job.cracked_count — which is also what
+    survives a "Delete hashes" purge (the Hash rows are removed but the job counters
+    are deliberately preserved; see README / CHANGELOG).
+
+    Batches are the only cross-job duplication: each sibling gets its own full copy
+    of the hash set, so SUM(Job.total_hashes) over a 3-wordlist batch triples the
+    denominator. For each batch we instead count the distinct hash values once from
+    the Hash table (same pattern as the per-batch live rollup). If a batch's hashes
+    have been purged (no Hash rows left), we fall back to the preserved job counters
+    so the historical crack rate still survives a purge: MAX(total_hashes) across
+    siblings (they are equal) and SUM(cracked_count) capped at that total.
+    """
+    from ..models.hash_list import HashList, Hash
+
+    # 1. Standalone jobs — counters are already per-job-unique and purge-safe.
+    standalone_total = (await db.execute(
+        select(func.sum(Job.total_hashes)).where(Job.batch_id.is_(None))
+    )).scalar() or 0
+    standalone_cracked = (await db.execute(
+        select(func.sum(Job.cracked_count)).where(Job.batch_id.is_(None))
+    )).scalar() or 0
+
+    # 2. Batches — live distinct counts from the Hash table, deduped across siblings.
+    live_rows = (await db.execute(
+        select(
+            Job.batch_id,
+            func.count(distinct(Hash.hash_value)).label("total"),
+            func.count(distinct(
+                case((Hash.plaintext.isnot(None), Hash.hash_value))
+            )).label("cracked"),
+        )
+        .select_from(Job)
+        .join(HashList, HashList.job_id == Job.id)
+        .join(Hash, Hash.hash_list_id == HashList.id)
+        .where(Job.batch_id.isnot(None))
+        .group_by(Job.batch_id)
+    )).all()
+    live = {r.batch_id: (r.total or 0, r.cracked or 0) for r in live_rows}
+
+    # Counter-based fallback per batch (purge-safe): siblings share the set, so
+    # MAX(total_hashes) is the set size; SUM(cracked_count) is capped at it.
+    cnt_rows = (await db.execute(
+        select(
+            Job.batch_id,
+            func.max(Job.total_hashes).label("total"),
+            func.sum(Job.cracked_count).label("cracked"),
+        )
+        .where(Job.batch_id.isnot(None))
+        .group_by(Job.batch_id)
+    )).all()
+
+    batch_total = 0
+    batch_cracked = 0
+    for r in cnt_rows:
+        live_total, live_cracked = live.get(r.batch_id, (0, 0))
+        if live_total > 0:  # hashes still present — use the deduped live counts
+            batch_total += live_total
+            batch_cracked += live_cracked
+        else:               # hashes purged — fall back to preserved job counters
+            ct = r.total or 0
+            batch_total += ct
+            batch_cracked += min(r.cracked or 0, ct)
+
+    total_hashes = standalone_total + batch_total
+    total_cracked = standalone_cracked + batch_cracked
+    pct = round(total_cracked / total_hashes * 100, 1) if total_hashes else 0
+    return total_hashes, total_cracked, pct
+
+
 def _agent_live_entry(agent, health) -> dict:
     """Build the per-agent dict for the /api/dashboard/live response."""
     # Pull GPU model name and total VRAM from static capabilities
@@ -169,9 +244,8 @@ async def dashboard(
     # Customer count
     total_customers = (await db.execute(select(func.count()).select_from(Customer))).scalar() or 0
 
-    # Aggregate crack stats
-    total_hashes = (await db.execute(select(func.sum(Job.total_hashes)))).scalar() or 0
-    total_cracked = (await db.execute(select(func.sum(Job.cracked_count)))).scalar() or 0
+    # Aggregate crack stats (deduped so a batch's shared hash set counts once)
+    total_hashes, total_cracked, overall_crack_pct = await _overall_crack_stats(db)
 
     ctx = {
         "user": user,
@@ -184,7 +258,7 @@ async def dashboard(
         "health_by_agent": health_by_agent,
         "total_hashes": total_hashes,
         "total_cracked": total_cracked,
-        "overall_crack_pct": round(total_cracked / total_hashes * 100, 1) if total_hashes else 0,
+        "overall_crack_pct": overall_crack_pct,
         "show_credentials": user.can_view_credentials(),
         "is_presentation": user.role == UserRole.PRESENTATION,
     }
@@ -244,8 +318,7 @@ async def dashboard_live(
     agents = (await db.execute(select(Agent).where(Agent.is_active == True))).scalars().all()
     health_by_agent = await _latest_health(db, [a.id for a in agents])
 
-    total_hashes = (await db.execute(select(func.sum(Job.total_hashes)))).scalar() or 0
-    total_cracked = (await db.execute(select(func.sum(Job.cracked_count)))).scalar() or 0
+    total_hashes, total_cracked, overall_crack_pct = await _overall_crack_stats(db)
     running_count = (await db.execute(
         select(func.count()).select_from(Job).where(
             Job.status.in_([JobStatus.RUNNING, JobStatus.QUEUED])
@@ -314,7 +387,7 @@ async def dashboard_live(
         "running_jobs": running_count,
         "total_cracked": total_cracked,
         "total_hashes": total_hashes,
-        "overall_crack_pct": round(total_cracked / total_hashes * 100, 1) if total_hashes else 0,
+        "overall_crack_pct": overall_crack_pct,
         "agents": [
             _agent_live_entry(a, health_by_agent.get(a.id))
             for a in agents
