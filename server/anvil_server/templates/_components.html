@@ -16,7 +16,7 @@
 #}
 {% macro search_select(name='', options=[], selected='', placeholder='Select…', nav='', submit_on_pick=false) -%}
 <div class="relative" @keydown.escape="open=false" @click.outside="open=false"
-     x-data="searchSelect({ options: {{ options|tojson }}, value: {{ (selected if selected not in (none, '') else '')|tojson }}, placeholder: {{ placeholder|tojson }}, nav: {{ nav|tojson }}, submitForm: {{ 'true' if submit_on_pick else 'false' }} })">
+     x-data='searchSelect({ options: {{ options|tojson }}, value: {{ (selected if selected not in (none, "") else "")|tojson }}, placeholder: {{ placeholder|tojson }}, nav: {{ nav|tojson }}, submitForm: {{ "true" if submit_on_pick else "false" }} })'>
   {% if name %}<input type="hidden" name="{{ name }}" x-ref="hidden" :value="value">{% endif %}
   <button type="button" @click="open=!open"
           class="select w-full text-left flex items-center justify-between gap-2">
@@ -29,6 +29,7 @@
        class="absolute z-50 mt-1 w-full rounded-lg border border-theme shadow-xl p-2"
        style="background: var(--card-bg);">
     <input type="text" x-model="search" placeholder="Search…" @click.stop
+           @keydown.enter.prevent @keydown.stop
            class="input w-full mb-2 text-sm"/>
     <ul class="max-h-56 overflow-y-auto space-y-0.5">
       <template x-for="o in filtered" :key="o.v">
@@ -55,11 +56,12 @@
 #}
 {% macro search_multi(name, options=[], selected=[], hint='', with_priority=false, priority_name='') -%}
 <div class="rounded-lg border border-theme p-2" style="background: var(--bg-secondary);"
-     x-data="searchMulti({ options: {{ options|tojson }}, selected: {{ (selected or [])|tojson }}, withPriority: {{ 'true' if with_priority else 'false' }} })">
+     x-data='searchMulti({ options: {{ options|tojson }}, selected: {{ (selected or [])|tojson }}, withPriority: {{ "true" if with_priority else "false" }} })'>
   <input type="hidden" name="{{ name }}" :value="idsJson"/>
   {% if with_priority %}<input type="hidden" name="{{ priority_name }}" :value="prioJson"/>{% endif %}
   <div class="flex items-center gap-2 mb-2">
-    <input type="text" x-model="search" placeholder="Search…" class="input w-full text-sm"/>
+    <input type="text" x-model="search" placeholder="Search…" @keydown.enter.prevent
+           class="input w-full text-sm"/>
     <span class="text-xs text-zinc-500 whitespace-nowrap"><span x-text="selected.length"></span> selected</span>
   </div>
   <ul class="max-h-52 overflow-y-auto space-y-0.5">
