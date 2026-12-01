@@ -40,7 +40,7 @@
             <div class="flex items-center gap-2">
               <a href="/customers/{{ c.id }}/edit" class="btn-create">Edit</a>
               {% if hash_counts.get(c.id, 0) %}
-              <a href="/customers/{{ c.id }}/hashes" class="btn-secondary">Hashes</a>
+              <a href="/customers/{{ c.id }}/hashes" class="btn-neutral">Hashes</a>
               {% endif %}
               <form method="post" action="/customers/{{ c.id }}/hashes/delete"
                     onsubmit="return confirm('Delete ALL uploaded hashes for {{ c.name|e }}? This will remove {{ hash_counts.get(c.id, 0) }} hash record(s) and the underlying upload files. Cracked plaintexts will also be lost. This cannot be undone.')">
