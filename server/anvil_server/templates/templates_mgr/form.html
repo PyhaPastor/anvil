@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_components.html" import search_select, search_multi %}
 {% block title %}New Template{% endblock %}
 {% block content %}
 <div class="max-w-2xl mx-auto space-y-5" x-data="{attackMode:'0', hashSearch:'', manualHashType:''}">
@@ -54,21 +55,18 @@
         </div>
         <div x-show="['0','1','6','7'].includes(attackMode)">
           <label class="label">Wordlist</label>
-          <select name="wordlist_id" class="select">
-            <option value="">— None —</option>
-            {% for wl in wordlists %}
-            <option value="{{ wl.id }}"{% if template and template.wordlist_id == wl.id %} selected{% endif %}>{{ wl.name }}</option>
-            {% endfor %}
-          </select>
+          {% set wl_opts = [] %}
+          {% for wl in wordlists %}{% set _ = wl_opts.append([wl.id, wl.name]) %}{% endfor %}
+          {{ search_select(name='wordlist_id', options=wl_opts,
+                           selected=(template.wordlist_id if (template and template.wordlist_id) else ''),
+                           placeholder='None (no wordlist)') }}
         </div>
         <div class="md:col-span-2" x-show="attackMode === '0'">
-          <label class="label">Rules <span class="text-zinc-600">(hold Ctrl to select multiple)</span></label>
-          <select id="rules-select" class="select h-28" multiple>
-            {% for r in rules %}
-            <option value="{{ r.id }}"{% if template and template.rules_json and r.id in template.rules_json %} selected{% endif %}>{{ r.name }}</option>
-            {% endfor %}
-          </select>
-          <input type="hidden" name="rule_ids" id="rule_ids_hidden" value="[]"/>
+          <label class="label">Rules <span class="text-zinc-600">(transform rules — tick any to apply)</span></label>
+          {% set rule_opts = [] %}
+          {% for r in rules %}{% set _ = rule_opts.append([r.id, r.name]) %}{% endfor %}
+          {{ search_multi('rule_ids', options=rule_opts,
+                          selected=(template.rules_json if (template and template.rules_json) else [])) }}
         </div>
         <div x-show="['3','6','7'].includes(attackMode)">
           <label class="label">Mask</label>
@@ -92,20 +90,4 @@
   </form>
 </div>
 
-<script>
-// Serialise the multi-select rules into the hidden JSON field the handler reads.
-// sync() is also called once on load so any pre-selected rules submit even when
-// the user never touches the control.
-document.addEventListener('DOMContentLoaded', () => {
-  const sel = document.getElementById('rules-select');
-  const hidden = document.getElementById('rule_ids_hidden');
-  if (sel && hidden) {
-    const sync = () => {
-      hidden.value = JSON.stringify([...sel.selectedOptions].map(o => parseInt(o.value)));
-    };
-    sel.addEventListener('change', sync);
-    sync();
-  }
-});
-</script>
 {% endblock %}

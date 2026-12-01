@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_components.html" import search_select %}
 {% block title %}Jobs{% endblock %}
 {% block content %}
 <div class="space-y-5" x-data="jobsLive({{ total_jobs }}, {{ running_count }})" x-init="init()">
@@ -23,14 +24,13 @@
         {% endfor %}
       </select>
     </div>
-    <div>
+    <div class="w-56">
       <label class="label">Customer</label>
-      <select name="customer_id" class="select w-44" onchange="this.form.submit()">
-        <option value="">All customers</option>
-        {% for c in customers %}
-        <option value="{{ c.id }}" {% if customer_id == c.id %}selected{% endif %}>{{ c.name }}</option>
-        {% endfor %}
-      </select>
+      {% set cust_opts = [['', 'All customers']] %}
+      {% for c in customers %}{% set _ = cust_opts.append([c.id, c.name]) %}{% endfor %}
+      {{ search_select(name='customer_id', options=cust_opts,
+                       selected=(customer_id if customer_id else ''),
+                       placeholder='All customers', submit_on_pick=true) }}
     </div>
   </form>
 
