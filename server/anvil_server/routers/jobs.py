@@ -22,6 +22,7 @@ from ..models.user import User, UserRole
 from ..services.auth_service import get_current_user, require_analyst
 from ..services import audit_service, export_service
 from ..services.upload_service import save_upload, BUILTIN_HASHLIST_EXTENSIONS
+from ..services.wordlist_service import refresh_wordlist_sizes
 from ..services.ws_manager import ws_manager
 from ..config import settings
 from ..hashcat_modes import HASHCAT_MODES, FAVOURITE_MODES
@@ -111,6 +112,17 @@ async def new_job_form(
 ):
     customers  = (await db.execute(select(Customer).order_by(Customer.name))).scalars().all()
     wordlists  = (await db.execute(select(Wordlist).order_by(Wordlist.name))).scalars().all()
+    # Keep cached sizes/line counts honest (lazy recount only on changed files),
+    # then order the picker smallest-first and derive a default batch priority
+    # from size rank (smallest = 1 … largest = 10). Users can still override
+    # each wordlist's priority during batch job creation.
+    await refresh_wordlist_sizes(db, wordlists)
+    wordlists = sorted(wordlists, key=lambda w: (w.line_count or 0, (w.name or "").lower()))
+    _n = len(wordlists)
+    wl_prio_defaults = {
+        wl.id: (1 + round(9 * i / (_n - 1)) if _n > 1 else 1)
+        for i, wl in enumerate(wordlists)
+    }
     rules      = (await db.execute(select(Rule).order_by(Rule.name))).scalars().all()
     agents     = (await db.execute(select(Agent).where(Agent.is_active == True).order_by(Agent.id.asc()))).scalars().all()
     online_agents = [a for a in agents if a.is_online]
@@ -149,6 +161,7 @@ async def new_job_form(
     return templates.TemplateResponse(request, "jobs/new.html", {
         "user": user,
         "customers": customers, "wordlists": wordlists,
+        "wl_prio_defaults": wl_prio_defaults,
         "rules": rules, "agents": agents,
         "online_agents": online_agents,
         "default_agent_id": default_agent_id,

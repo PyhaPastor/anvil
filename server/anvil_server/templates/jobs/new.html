@@ -189,7 +189,8 @@
           <template x-if="batchMode">
             {{ search_multi('batch_wordlist_ids', options=wl_opts,
                             with_priority=true, priority_name='batch_wordlist_priorities',
-                            hint='One job is queued per selected wordlist. Set each priority (1 = high, 10 = low) to control the order they run.') }}
+                            defaults=wl_prio_defaults,
+                            hint='One job is queued per selected wordlist. Priority defaults to smallest-first (1 = runs first, 10 = runs last) — adjust any to reorder.') }}
           </template>
         </div>
         <div x-show="[3,6,7].includes(parseInt(attackMode))">

@@ -55,10 +55,12 @@
    hint          : small helper text under the list
    with_priority : if true, show a 1-10 priority input per checked row and emit
                    a second hidden field (priority_name) as a JSON {value:prio}
+   defaults      : optional {value: priority} map seeding a row's priority when
+                   first checked (e.g. size-based ordering); falls back to 5
 #}
-{% macro search_multi(name, options=[], selected=[], hint='', with_priority=false, priority_name='') -%}
+{% macro search_multi(name, options=[], selected=[], hint='', with_priority=false, priority_name='', defaults={}) -%}
 <div class="rounded-lg border border-theme p-2" style="background: var(--bg-secondary);"
-     x-data='searchMulti({ options: {{ options|tojson }}, selected: {{ (selected or [])|tojson }}, withPriority: {{ "true" if with_priority else "false" }} })'>
+     x-data='searchMulti({ options: {{ options|tojson }}, selected: {{ (selected or [])|tojson }}, withPriority: {{ "true" if with_priority else "false" }}, defaults: {{ (defaults or {})|tojson }} })'>
   <input type="hidden" name="{{ name }}" :value="idsJson"/>
   {% if with_priority %}<input type="hidden" name="{{ priority_name }}" :value="prioJson"/>{% endif %}
   <div class="flex items-center gap-2 mb-2">
