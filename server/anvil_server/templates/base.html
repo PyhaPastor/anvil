@@ -42,6 +42,7 @@
         options: norm(cfg.options),
         selected: (cfg.selected || []).map(String),
         withPriority: !!cfg.withPriority,
+        defaults: cfg.defaults || {},
         priorities: Object.assign({}, cfg.priorities || {}),
         get filtered() {
           const q = this.search.trim().toLowerCase();
@@ -52,12 +53,12 @@
           v = String(v);
           const i = this.selected.indexOf(v);
           if (i >= 0) { this.selected.splice(i, 1); }
-          else { this.selected.push(v); if (this.withPriority && this.priorities[v] == null) this.priorities[v] = 5; }
+          else { this.selected.push(v); if (this.withPriority && this.priorities[v] == null) this.priorities[v] = (this.defaults[v] != null ? this.defaults[v] : 5); }
         },
         get idsJson() { return JSON.stringify(this.selected.map(Number)); },
         get prioJson() {
           const o = {};
-          this.selected.forEach(v => { o[Number(v)] = Number(this.priorities[v] != null ? this.priorities[v] : 5); });
+          this.selected.forEach(v => { o[Number(v)] = Number(this.priorities[v] != null ? this.priorities[v] : (this.defaults[v] != null ? this.defaults[v] : 5)); });
           return JSON.stringify(o);
         },
       }));
