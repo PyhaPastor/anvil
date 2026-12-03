@@ -625,7 +625,7 @@
             </td>
             <td class="py-3 pr-4">
               <span class="badge-{{ job.status.value }}" data-status="{{ job.id }}">{{ job.status.value }}</span>
-              {% if job.phase %}<p class="text-[10px] text-zinc-500 mt-0.5" data-phase="{{ job.id }}">{% if job.phase == 'downloading' %}Fetching files…{% elif job.phase == 'cracking' %}Cracking…{% else %}{{ job.phase }}{% endif %}</p>{% else %}<p class="text-[10px] text-zinc-500 mt-0.5 hidden" data-phase="{{ job.id }}"></p>{% endif %}
+              {% if job.phase %}<p class="text-[10px] text-zinc-500 mt-0.5" data-phase="{{ job.id }}">{% if job.phase == 'downloading' %}Fetching files…{% elif job.phase == 'warmup' %}Warming up…{% elif job.phase == 'cracking' %}Cracking…{% else %}{{ job.phase }}{% endif %}</p>{% else %}<p class="text-[10px] text-zinc-500 mt-0.5 hidden" data-phase="{{ job.id }}"></p>{% endif %}
             </td>
             <td class="py-3 pr-4">
               <div class="flex items-center gap-2">
@@ -859,7 +859,13 @@ function commandCenter() {
         // so a genuinely hung job still trips the stall guard after the window.
         this._lastProgressChangeMs = nowMs;
       }
-      const cracking = primary.status === 'running' && primary.phase !== 'downloading';
+      // Exempt "downloading" AND "warmup" (hashcat building its dict cache /
+      // autotuning before the first status line) — neither advances the progress
+      // timestamp, so flagging them as stalled is a false positive. Real hangs in
+      // those phases are caught by the agent's download/warmup watchdogs.
+      const cracking = primary.status === 'running'
+                       && primary.phase !== 'downloading'
+                       && primary.phase !== 'warmup';
       const frozenMs = this._lastProgressChangeMs ? (nowMs - this._lastProgressChangeMs) : 0;
       this.stalled = cracking && frozenMs > this._STALE_MS;
       this.stalledSecs = this.stalled ? Math.floor(frozenMs / 1000) : 0;
@@ -883,6 +889,7 @@ function commandCenter() {
       this.progressArc  = Math.min(100, this.liveProgress);
       this.liveEta   = primary.eta_seconds ? this._fmtEta(primary.eta_seconds) : '—';
       this.livePhase = primary.phase === 'downloading' ? 'Fetching files…'
+                     : primary.phase === 'warmup'      ? 'Warming up…'
                      : primary.phase === 'cracking'    ? 'Cracking…'
                      : (primary.phase || '');
 
@@ -1006,6 +1013,7 @@ function fmtSpeed(hs) {
 function fmtPhase(phase) {
   if (!phase) return '';
   if (phase === 'downloading') return 'Fetching files\u2026';
+  if (phase === 'warmup') return 'Warming up\u2026';
   if (phase === 'cracking') return 'Cracking\u2026';
   return phase;
 }

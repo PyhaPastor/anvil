@@ -256,7 +256,7 @@ function jobDetail() {
           // to 0 (mirrors the server's monotonic live-count cache).
           if (d.recovered != null) this.cracked = Math.max(this.cracked, d.recovered);
           if (d.current_candidate) this.currentCandidate = d.current_candidate;
-          if (d.phase === 'cracking') this.dlProgress = null;
+          if (d.phase === 'cracking' || d.phase === 'warmup') this.dlProgress = null;
         } else if (d.type === 'download_progress') {
           this.dlProgress = { filename: d.filename, pct: d.pct, bytes_done: d.bytes_done, bytes_total: d.bytes_total };
           this.phase = 'downloading';
@@ -290,7 +290,7 @@ function jobDetail() {
           if (d.hashrate != null && d.hashrate > 0) this.hashrate = Math.round(d.hashrate).toLocaleString() + ' H/s';
           if (d.eta_seconds != null) this.eta = this.fmtEta(d.eta_seconds);
           if (d.cracked_count != null) this.cracked = Math.max(this.cracked, d.cracked_count);
-          if (d.phase === 'cracking') { this.dlProgress = null; }
+          if (d.phase === 'cracking' || d.phase === 'warmup') { this.dlProgress = null; }
           else if (d.download_progress) { this.dlProgress = d.download_progress; }
         } catch (_) {}
       }, 5000);
@@ -299,6 +299,7 @@ function jobDetail() {
     fmtPhase(p) {
       if (!p) return '';
       if (p === 'downloading') return 'Fetching files\u2026';
+      if (p === 'warmup') return 'Warming up\u2026';
       if (p === 'cracking') return 'Cracking\u2026';
       return p;
     },

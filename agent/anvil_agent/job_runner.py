@@ -161,7 +161,16 @@ class JobRunner:
             rule_paths      = await self._stage_rules(job, cache_dir)
 
             # ── Run hashcat ───────────────────────────────────────────────────
-            await self._hw.set_job_context(job_id, None, phase="cracking")
+            # "warmup": hashcat has launched but hasn't emitted its first
+            # --status-json line yet (building the dictionary cache / autotuning).
+            # No progress_pct flows during this window, so the server never advances
+            # progress_updated_at — which the dashboard's stall heuristic keys off.
+            # Label it distinctly so the dashboard exempts it from stall detection
+            # (like "downloading") instead of flagging a false "Stalled" after 30s on
+            # big wordlists. The per-event loop below flips phase to "cracking" on the
+            # first real status line. A genuine warmup hang is still caught by the
+            # agent's warmup_timeout watchdog, which fails the job (Bug 1/8).
+            await self._hw.set_job_context(job_id, None, phase="warmup")
             async for event in wrapper.run(
                 job_id=job_id,
                 attack_mode=job.get("attack_mode", 0),
