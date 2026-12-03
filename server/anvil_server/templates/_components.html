@@ -14,12 +14,12 @@
    nav          : if set, picking navigates to  nav + value  (no form field)
    submit_on_pick: if true, picking sets the value and submits the parent form
 #}
-{% macro search_select(name='', options=[], selected='', placeholder='Select…', nav='', submit_on_pick=false, searchable=true) -%}
+{% macro search_select(name='', options=[], selected='', placeholder='Select…', nav='', submit_on_pick=false, searchable=true, trigger_class='') -%}
 <div class="relative" @keydown.escape="open=false" @click.outside="open=false"
      x-data='searchSelect({ options: {{ options|tojson }}, value: {{ (selected if selected not in (none, "") else "")|tojson }}, placeholder: {{ placeholder|tojson }}, nav: {{ nav|tojson }}, submitForm: {{ "true" if submit_on_pick else "false" }} })'>
   {% if name %}<input type="hidden" name="{{ name }}" x-ref="hidden" :value="value">{% endif %}
   <button type="button" @click="open=!open"
-          class="select w-full text-left flex items-center justify-between gap-2">
+          class="select w-full text-left flex items-center justify-between gap-2 {{ trigger_class }}">
     <span class="truncate" :class="label ? '' : 'text-zinc-500'" x-text="label || placeholder"></span>
     <svg class="w-4 h-4 text-zinc-500 flex-shrink-0 transition-transform" :class="open?'rotate-180':''"
          fill="none" stroke="currentColor" viewBox="0 0 24 24">
