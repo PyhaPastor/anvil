@@ -180,32 +180,51 @@
             {% endfor %}
           </select>
         </div>
-        <div x-show="[0,1,6,7].includes(parseInt(attackMode))" class="space-y-2">
-          <div class="flex items-center justify-between">
-            <label class="label mb-0">Wordlist</label>
-            <label class="flex items-center gap-1.5 cursor-pointer select-none text-xs text-zinc-400 hover:text-zinc-200">
-              <input type="checkbox" x-model="batchMode" class="rounded border-zinc-600 bg-zinc-800 text-indigo-500 focus:ring-indigo-500"/>
-              <span>Batch — multiple wordlists</span>
-            </label>
+        <div x-show="[0,1,6,7].includes(parseInt(attackMode))"
+             class="rounded-xl border border-indigo-500/40 bg-indigo-500/[0.07] p-4 shadow-[0_0_24px_rgba(99,102,241,0.08)]">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/25 flex items-center justify-center flex-shrink-0 text-indigo-300">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h10"/></svg>
+              </div>
+              <h3 class="text-sm font-semibold text-white">Wordlist</h3>
+            </div>
+            <!-- Batch toggle: a real on/off switch (bigger & clearer than a checkbox) -->
+            <button type="button" role="switch" :aria-checked="batchMode ? 'true' : 'false'"
+                    @click="batchMode=!batchMode"
+                    class="flex items-center gap-2 cursor-pointer select-none focus:outline-none">
+              <span class="text-xs font-medium" :class="batchMode ? 'text-indigo-200' : 'text-zinc-400'">Batch</span>
+              <span class="relative inline-flex h-6 w-11 items-center rounded-full transition-colors"
+                    :class="batchMode ? 'bg-indigo-500' : 'bg-zinc-600'">
+                <span class="inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform"
+                      :class="batchMode ? 'translate-x-5' : 'translate-x-0.5'"></span>
+              </span>
+            </button>
           </div>
+          <p class="text-xs text-zinc-400 mt-1.5"
+             x-text="batchMode ? 'One job is queued per wordlist, each with its own priority.' : 'Pick one wordlist to attack with.'"></p>
 
           {% set wl_opts = [] %}
           {% for wl in wordlists %}{% set _ = wl_opts.append([wl.id, wl.name, '{:,}'.format(wl.line_count) ~ ' words']) %}{% endfor %}
 
-          <!-- Single wordlist -->
-          <template x-if="!batchMode">
-            {{ search_select(name='wordlist_id', options=wl_opts,
-                             selected=(prefill.wordlist_id if (prefill and prefill.wordlist_id) else ''),
-                             placeholder='None (no wordlist)') }}
-          </template>
+          <div class="mt-3">
+            <!-- Single wordlist -->
+            <template x-if="!batchMode">
+              {{ search_select(name='wordlist_id', options=wl_opts,
+                               selected=(prefill.wordlist_id if (prefill and prefill.wordlist_id) else ''),
+                               placeholder='None (no wordlist)',
+                               trigger_class='!bg-indigo-500/10 !border-indigo-500/40 hover:!border-indigo-400/70 !text-indigo-100 font-medium py-2.5') }}
+            </template>
 
-          <!-- Batch: multiple wordlists, one job each, with per-wordlist priority -->
-          <template x-if="batchMode">
-            {{ search_multi('batch_wordlist_ids', options=wl_opts,
-                            with_priority=true, priority_name='batch_wordlist_priorities',
-                            defaults=wl_prio_defaults,
-                            hint='One job is queued per selected wordlist. Priority defaults to smallest-first (1 = runs first, 10 = runs last) — adjust any to reorder.') }}
-          </template>
+            <!-- Batch: multiple wordlists, one job each, with per-wordlist priority -->
+            <template x-if="batchMode">
+              {{ search_multi('batch_wordlist_ids', options=wl_opts,
+                              with_priority=true, priority_name='batch_wordlist_priorities',
+                              defaults=wl_prio_defaults,
+                              hint='One job is queued per selected wordlist. Priority defaults to smallest-first (1 = runs first, 10 = runs last) — adjust any to reorder.') }}
+            </template>
+          </div>
         </div>
         <div x-show="[3,6,7].includes(parseInt(attackMode))">
           <label class="label">Mask</label>
