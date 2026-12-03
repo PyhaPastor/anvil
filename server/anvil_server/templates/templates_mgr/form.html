@@ -1,23 +1,30 @@
 {% extends "base.html" %}
 {% from "_components.html" import search_select, search_multi %}
-{% block title %}New Template{% endblock %}
+{% block title %}{{ 'Edit Template' if template else 'New Template' }}{% endblock %}
 {% block content %}
-<div class="max-w-2xl mx-auto space-y-5" x-data="{attackMode:'0', hashSearch:'', manualHashType:''}">
+<div class="max-w-2xl mx-auto space-y-5"
+     x-data="{attackMode:'{{ template.attack_mode if template else 0 }}', hashSearch:'', manualHashType:'{{ template.hash_type if (template and template.hash_type is not none) else '' }}'}">
   <div class="flex items-center gap-3">
     <a href="/templates" class="text-zinc-500 hover:text-zinc-300 text-sm">← Templates</a>
-    <h1 class="text-xl font-bold text-white">New attack template</h1>
+    <h1 class="text-xl font-bold text-white">{{ 'Edit attack template' if template else 'New attack template' }}</h1>
   </div>
 
-  <form method="post" action="/templates/new" class="space-y-4">
+  {% if error %}
+  <div class="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">{{ error }}</div>
+  {% endif %}
+
+  <form method="post" action="{{ ('/templates/' ~ template.id ~ '/edit') if template else '/templates/new' }}" class="space-y-4">
     <div class="card space-y-4">
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="md:col-span-2">
           <label class="label">Template name *</label>
-          <input name="name" type="text" required class="input" placeholder="e.g. Quick NTLM dictionary + best64"/>
+          <input name="name" type="text" required class="input" placeholder="e.g. Quick NTLM dictionary + best64"
+                 value="{{ template.name if template else '' }}"/>
         </div>
         <div class="md:col-span-2">
           <label class="label">Description</label>
-          <input name="description" type="text" class="input" placeholder="When to use this template…"/>
+          <input name="description" type="text" class="input" placeholder="When to use this template…"
+                 value="{{ template.description if (template and template.description) else '' }}"/>
         </div>
         <div>
           <label class="label">Attack mode</label>
@@ -70,11 +77,13 @@
         </div>
         <div x-show="['3','6','7'].includes(attackMode)">
           <label class="label">Mask</label>
-          <input name="mask" type="text" class="input font-mono" placeholder="e.g. ?u?l?l?l?d?d?s"/>
+          <input name="mask" type="text" class="input font-mono" placeholder="e.g. ?u?l?l?l?d?d?s"
+                 value="{{ template.mask if (template and template.mask) else '' }}"/>
         </div>
         <div class="md:col-span-2">
           <label class="label">Extra flags</label>
-          <input name="extra_flags" type="text" class="input font-mono text-xs" placeholder="e.g. --increment"/>
+          <input name="extra_flags" type="text" class="input font-mono text-xs" placeholder="e.g. --increment"
+                 value="{{ template.extra_flags if (template and template.extra_flags) else '' }}"/>
         </div>
       </div>
     </div>
@@ -84,7 +93,7 @@
         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/>
         </svg>
-        Save template
+        {{ 'Save changes' if template else 'Save template' }}
       </button>
     </div>
   </form>
