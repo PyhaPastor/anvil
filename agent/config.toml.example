@@ -33,8 +33,11 @@ potfile = ""
 # (prevents a frozen run from showing stuck progress forever). 0 disables.
 stall_timeout_seconds = 120
 # Separate, generous grace period BEFORE the first status line. Big jobs spend
-# minutes here building the dictionary cache / autotuning with no output, so
-# keep this large or real jobs get killed at startup. 0 disables.
+# minutes here building the dictionary cache / autotuning with no stdout. During
+# warmup the watchdog counts process CPU/IO activity as proof-of-life and resets
+# this clock while hashcat is busy, so a large cache build is NOT killed no
+# matter its size; only a genuinely idle process (no output AND no CPU/IO) for
+# this long is aborted. 0 disables. (Activity detection is Linux-only.)
 warmup_timeout_seconds = 1800
 
 [hardware]
