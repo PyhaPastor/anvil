@@ -53,9 +53,14 @@ class HashcatConfig(BaseModel):
     stall_timeout_seconds: int = 120
     # A separate, deliberately generous grace period that applies BEFORE the
     # first status line arrives. Big jobs legitimately spend minutes here with
-    # no output (building the dictionary cache, autotuning the kernel), so this
-    # must stay large or real jobs get killed at startup. 0 disables the warmup
-    # watchdog (no limit until cracking actually starts).
+    # no stdout (building the dictionary cache, autotuning the kernel). During
+    # warmup the watchdog treats process CPU/IO activity as proof-of-life and
+    # keeps resetting this clock, so a large-but-progressing cache build is never
+    # killed regardless of size; only a process that is genuinely idle (no output
+    # AND no CPU/IO) for this long is treated as hung and aborted. 0 disables the
+    # warmup watchdog entirely (no limit until cracking actually starts).
+    # (Activity detection is Linux-only; elsewhere this falls back to pure
+    # stdout-silence, so keep it large on non-Linux agents.)
     warmup_timeout_seconds: int = 1800
 
     @field_validator("stall_timeout_seconds", "warmup_timeout_seconds")

@@ -440,6 +440,46 @@ class HashcatWrapper:
             logger.debug("hashcat --identify failed: %s", exc)
         return None
 
+    @staticmethod
+    def _proc_activity(pid: int) -> Optional[int]:
+        """A monotonically-increasing 'work done' counter for a process, or None.
+
+        Sums the process's CPU jiffies (utime+stime from /proc/<pid>/stat) and
+        its storage I/O (read_bytes+write_bytes from /proc/<pid>/io). While
+        hashcat builds a large dictionary cache under --quiet it emits nothing on
+        stdout, but it is busy burning CPU and reading the wordlist — so this
+        counter keeps climbing. The warmup watchdog resets its silence clock
+        whenever it climbs, so a legitimate (if slow) startup is never mistaken
+        for a hang, regardless of wordlist size.
+
+        Linux-only. Returns None if /proc is unavailable or unreadable (e.g. a
+        non-Linux dev box), in which case the caller falls back to plain
+        stdout-silence detection.
+        """
+        total = 0
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as f:
+                stat = f.read()
+            # Fields are space-separated, but field 2 (comm) may contain spaces
+            # and is wrapped in parentheses — split after the closing ')'.
+            rparen = stat.rfind(b")")
+            fields = stat[rparen + 2:].split()
+            # After comm, field 3 is 'state'; utime/stime are fields 14/15 (1-based),
+            # i.e. indices 11/12 in this post-comm slice.
+            total += int(fields[11]) + int(fields[12])
+        except (OSError, ValueError, IndexError):
+            return None
+        # I/O is best-effort: /proc/<pid>/io may be unreadable on some kernels or
+        # under restrictive perms. Missing it just means we rely on CPU jiffies.
+        try:
+            with open(f"/proc/{pid}/io", "rb") as f:
+                for line in f:
+                    if line.startswith(b"read_bytes:") or line.startswith(b"write_bytes:"):
+                        total += int(line.split()[1])
+        except (OSError, ValueError, IndexError):
+            pass
+        return total
+
     async def _stream_output(
         self,
         proc: asyncio.subprocess.Process,
@@ -453,12 +493,17 @@ class HashcatWrapper:
         # emitted and apply two different limits:
         #   • before the first status line  → warmup_timeout  (generous: a big
         #     job spends minutes here building the dict cache / autotuning with
-        #     no output, which is NOT a hang)
+        #     no output, which is NOT a hang). During this phase we also treat
+        #     process activity (CPU/IO, via _proc_activity) as proof-of-life and
+        #     reset the silence clock, so an arbitrarily large but progressing
+        #     cache build is never killed — only a process that is truly idle
+        #     (no output AND no CPU/IO) for warmup_timeout is aborted.
         #   • after the first status line    → stall_timeout   (tight: status
         #     lines flow ~1/s, so prolonged silence means hashcat has hung)
         # Either limit set to 0 disables that phase's watchdog.
         last_output = time.monotonic()
         first_status_seen = False
+        last_activity = self._proc_activity(proc.pid)
 
         while True:
             try:
@@ -477,6 +522,18 @@ class HashcatWrapper:
                     except ProcessLookupError:
                         pass
                     return
+                # During warmup, process CPU/IO activity counts as proof-of-life:
+                # hashcat is silent on stdout under --quiet while building a big
+                # dictionary cache, but it is busy, so a climbing activity counter
+                # resets the silence clock. Skipped once cracking has started
+                # (status lines are then the liveness signal) and when /proc is
+                # unavailable (None), where we fall back to stdout-silence only.
+                if not first_status_seen:
+                    activity = self._proc_activity(proc.pid)
+                    if activity is not None and last_activity is not None and activity > last_activity:
+                        last_output = time.monotonic()
+                    last_activity = activity
+
                 silence = time.monotonic() - last_output
                 limit = stall_timeout if first_status_seen else warmup_timeout
                 if limit and silence > limit:
